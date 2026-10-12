@@ -287,6 +287,38 @@ def get_all_last_logs():
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
     
+# ── MÁXIMOS ────────────────────────────────────────────────────────────────────
+
+MAXIMOS_HEADER = ["ejercicio", "fecha", "maximo"]
+
+@app.route("/api/maximos", methods=["GET"])
+def get_maximos():
+    if not is_logged_in():
+        return jsonify({"ok": False, "error": "no_auth"}), 401
+    try:
+        sheet = get_sheet("Máximos")
+        records = sheet.get_all_records()
+        return jsonify({"ok": True, "maximos": records})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+@app.route("/api/maximos", methods=["POST"])
+def save_maximo():
+    if not is_logged_in():
+        return jsonify({"ok": False, "error": "no_auth"}), 401
+    try:
+        data = request.json
+        sheet = get_sheet("Máximos")
+        all_values = sheet.get_all_values()
+        if not all_values:
+            sheet.append_row(MAXIMOS_HEADER)
+        elif all_values[0] != MAXIMOS_HEADER:
+            sheet.update(range_name="A1", values=[MAXIMOS_HEADER])
+        sheet.append_row([data["ejercicio"], data["fecha"], data["maximo"]])
+        return jsonify({"ok": True})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500    
+
 # ── MAIN ───────────────────────────────────────────────────────────────────────
 
 @app.route("/")

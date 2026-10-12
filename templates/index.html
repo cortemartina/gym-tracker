@@ -220,6 +220,16 @@
     .prog-row.prog-head { font-size: 11px; color: var(--text-muted); font-weight: 600; padding-bottom: 6px; }
     .prog-row span:not(:first-child) { text-align: center; }
     .prog-note { color: #ff6b6b; font-style: italic; font-size: 11px; margin-top: -2px; }
+        .max-row {
+      display: grid; grid-template-columns: 1.3fr 1.3fr 54px 54px; gap: 6px;
+      align-items: center; padding: 6px 0; font-size: 13px; min-width: 0;
+    }
+    .max-row > * { min-width: 0; }
+    .max-row span:nth-child(n+3) { text-align: center; }
+    .max-head { font-size: 11px; color: var(--text-muted); font-weight: 600; border-bottom: 1px solid var(--border); }
+    .max-form select, .max-form input { font-size: 13px; padding: 6px 4px; }
+    .max-tm { text-align: center; color: var(--accent); font-weight: 600; }
+    #max-list .max-row { border-bottom: 1px solid var(--border); }
     .exercise-editor {
       display: grid; grid-template-columns: 1fr 60px 60px 28px;
       gap: 6px; align-items: center; margin-bottom: 6px;
@@ -674,7 +684,17 @@ function progCard(titulo, filas, notaFinal) {
 
 function renderProgresiones() {
   let html = `<div class="card"><div class="card-title">Calcular Training Max (TM)</div>
-    <div class="prog-sub">Tu máximo x 0.9</div></div>`;
+    <div class="prog-sub">Tu máximo x 0.9</div>
+    <div class="max-row max-head"><span>Ejercicio</span><span>Fecha</span><span>Máx</span><span>TM</span></div>
+    <div class="max-row max-form">
+      <select id="max-ej" class="weight-input">${MAX_EJERCICIOS.map(e => `<option>${e}</option>`).join("")}</select>
+      <input type="date" id="max-fecha" class="weight-input" value="${hoyISO()}" />
+      <input type="text" inputmode="decimal" id="max-peso" class="weight-input" placeholder="kg" oninput="updateTMPreview()" />
+      <span id="max-tm" class="max-tm">—</span>
+    </div>
+    <button type="button" class="add-set-btn" id="max-save-btn" onclick="saveMaximo()">+ Guardar máximo</button>
+    <div id="max-status" class="prog-note"></div>
+    <div id="max-list">${maxRowsHtml()}</div></div>`;
   html += progCard("Semana 1", [
     ["65%", "", 1, 5], ["75%", "", 1, 5], ["85%", "A.M.R.A.P", 1, "5 o +"], ["65%", "", 2, 5]
   ], "Lo más técnico y rápido posible");
@@ -687,7 +707,88 @@ function renderProgresiones() {
   html += progCard("Semana 4 Descarga", [
     ["55/60%", "", 3, 5]
   ], "Súper técnico y controlado");
-  document.getElementById("tpl-progresiones").innerHTML = html;
+    document.getElementById("tpl-progresiones").innerHTML = html;
+  loadMaximos();
+}
+
+const MAX_EJERCICIOS = ["Despegue", "Banco plano", "Sentadilla"];
+let maximos = [];
+
+function calcTM(max) {
+  const n = parseFloat(String(max).replace(",", "."));
+  return isNaN(n) ? "" : +(n * 0.9).toFixed(2);
+}
+
+function hoyISO() {
+  const d = new Date();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${mm}-${dd}`;
+}
+
+function isoToDmy(iso) {
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y}`;
+}
+
+function maxRowsHtml() {
+  if (!maximos.length) return `<div class="prog-sub" style="margin:8px 0 0">Todavía no cargaste ningún máximo.</div>`;
+  return [...maximos].reverse().map(m =>
+    `<div class="max-row"><span>${m.ejercicio}</span><span>${m.fecha}</span><span>${m.maximo}</span><span>${calcTM(m.maximo)}</span></div>`
+  ).join("");
+}
+
+function updateTMPreview() {
+  const tm = calcTM(document.getElementById("max-peso").value);
+  document.getElementById("max-tm").textContent = tm === "" ? "—" : tm;
+}
+
+async function loadMaximos() {
+  try {
+    const res = await fetch("/api/maximos");
+    if (res.status === 401) { window.location = "/login"; return; }
+    const data = await res.json();
+    if (data.ok) {
+      maximos = data.maximos;
+      const list = document.getElementById("max-list");
+      if (list) list.innerHTML = maxRowsHtml();
+    }
+  } catch (e) {}
+}
+
+async function saveMaximo() {
+  const ejercicio = document.getElementById("max-ej").value;
+  const iso = document.getElementById("max-fecha").value;
+  const maximo = document.getElementById("max-peso").value.trim().replace(",", ".");
+  const status = document.getElementById("max-status");
+  if (!iso || !maximo || isNaN(parseFloat(maximo))) {
+    status.textContent = "Completá la fecha y el peso máximo.";
+    return;
+  }
+  const btn = document.getElementById("max-save-btn");
+  btn.disabled = true;
+  status.textContent = "";
+  try {
+    const fecha = isoToDmy(iso);
+    const res = await fetch("/api/maximos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ejercicio, fecha, maximo })
+    });
+    if (res.status === 401) { window.location = "/login"; return; }
+    const data = await res.json();
+    if (data.ok) {
+      maximos.push({ ejercicio, fecha, maximo });
+      document.getElementById("max-peso").value = "";
+      document.getElementById("max-tm").textContent = "—";
+      document.getElementById("max-list").innerHTML = maxRowsHtml();
+    } else {
+      status.textContent = "❌ Error: " + data.error;
+    }
+  } catch (e) {
+    status.textContent = "❌ Error: " + e;
+  }
+  btn.disabled = false;
 }
 
 function renderTplEditor() {
