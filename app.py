@@ -289,8 +289,18 @@ def get_all_last_logs():
     
 # ── MÁXIMOS ────────────────────────────────────────────────────────────────────
 
-MAXIMOS_HEADER = ["ejercicio", "fecha", "maximo"]
+MAXIMOS_HEADER = ["ejercicio", "fecha", "maximo", "tm"]
 TRAINING_MAX_HEADER = ["ejercicio", "fecha", "tm"]
+
+def normalize_legacy_tm(value):
+    """Corrige los TM que Sheets interpretó sin separador decimal."""
+    try:
+        number = float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return value
+    while number >= 250:
+        number /= 10
+    return f"{number:g}"
 
 @app.route("/api/maximos", methods=["GET"])
 def get_maximos():
@@ -299,6 +309,15 @@ def get_maximos():
     try:
         sheet = get_sheet("Máximos")
         records = sheet.get_all_records()
+        # Conserva visibles los TM cargados con la versión anterior de la app.
+        legacy_sheet = get_sheet("Training Max")
+        for row in legacy_sheet.get_all_records():
+            records.append({
+                "ejercicio": row.get("ejercicio", ""),
+                "fecha": row.get("fecha", ""),
+                "maximo": "",
+                "tm": normalize_legacy_tm(row.get("tm", "")),
+            })
         return jsonify({"ok": True, "maximos": records})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
@@ -308,15 +327,32 @@ def save_maximo():
     if not is_logged_in():
         return jsonify({"ok": False, "error": "no_auth"}), 401
     try:
-        data = request.json
+        data = request.get_json(silent=True) or {}
+        ejercicio = str(data.get("ejercicio", "")).strip()
+        fecha = str(data.get("fecha", "")).strip()
+        maximo = str(data.get("maximo", "")).strip().replace(",", ".")
+        tm = str(data.get("tm", "")).strip().replace(",", ".")
+        if not ejercicio or not fecha:
+            return jsonify({"ok": False, "error": "Faltan el ejercicio o la fecha."}), 400
+        if not maximo and not tm:
+            return jsonify({"ok": False, "error": "Ingresá el máximo, el TM o ambos."}), 400
+        for label, value in (("máximo", maximo), ("TM", tm)):
+            if value:
+                try:
+                    if float(value) <= 0:
+                        raise ValueError
+                except ValueError:
+                    return jsonify({"ok": False, "error": f"El {label} debe ser un número mayor que cero."}), 400
         sheet = get_sheet("Máximos")
         all_values = sheet.get_all_values()
         if not all_values:
             sheet.append_row(MAXIMOS_HEADER)
         elif all_values[0] != MAXIMOS_HEADER:
             sheet.update(range_name="A1", values=[MAXIMOS_HEADER])
-        sheet.append_row([data["ejercicio"], data["fecha"], data["maximo"]])
-        return jsonify({"ok": True})
+        sheet.append_row([ejercicio, fecha, maximo, tm])
+        return jsonify({"ok": True, "registro": {
+            "ejercicio": ejercicio, "fecha": fecha, "maximo": maximo, "tm": tm
+        }})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500    
 
