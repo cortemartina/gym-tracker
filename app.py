@@ -1,114 +1,66 @@
 import os
 import json
 from flask import Flask, render_template, request, jsonify, redirect, url_for, session
-from google.oauth2.credentials import Credentials
-from google_auth_oauthlib.flow import Flow
-from googleapiclient.discovery import build
 import gspread
-import hashlib
-import base64
-import secrets
-import tempfile
-from datetime import date
+import hmac
+from datetime import date, timedelta
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-key-cambiar-en-produccion")
-
-os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"  # solo para desarrollo local
-
-CLIENT_SECRETS_FILE = "client_secret.json"
-
-def get_client_secrets_file():
-    client_secret_json = os.environ.get("GOOGLE_CLIENT_SECRET")
-    if client_secret_json:
-        tmp = tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False)
-        tmp.write(client_secret_json)
-        tmp.flush()
-        return tmp.name
-    return CLIENT_SECRETS_FILE
+app.config.update(
+    PERMANENT_SESSION_LIFETIME=timedelta(days=90),
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=bool(os.environ.get("RENDER_EXTERNAL_HOSTNAME")),
+)
 
 SPREADSHEET_NAME = "Gym Tracker"
-SCOPES = [
-    "openid",
-    "https://www.googleapis.com/auth/userinfo.email",
-    "https://www.googleapis.com/auth/userinfo.profile",
-    "https://www.googleapis.com/auth/spreadsheets",
-    "https://www.googleapis.com/auth/drive"
-]
+SERVICE_ACCOUNT_FILE = "credentials.json"
 
 
 # ── AUTH HELPERS ───────────────────────────────────────────────────────────────
 
 def get_gspread_client():
-    creds_data = session.get("credentials")
-    if not creds_data:
-        return None
-    creds = Credentials(
-        token=creds_data["token"],
-        refresh_token=creds_data["refresh_token"],
-        token_uri=creds_data["token_uri"],
-        client_id=creds_data["client_id"],
-        client_secret=creds_data["client_secret"],
-        scopes=creds_data["scopes"]
-    )
-    return gspread.authorize(creds)
+    service_account_json = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON")
+    if service_account_json:
+        return gspread.service_account_from_dict(json.loads(service_account_json))
+    return gspread.service_account(filename=SERVICE_ACCOUNT_FILE)
 
 def get_sheet(sheet_name):
     client = get_gspread_client()
-    if not client:
-        return None
-    spreadsheet = client.open(SPREADSHEET_NAME)
+    spreadsheet_id = os.environ.get("SPREADSHEET_ID")
+    spreadsheet = client.open_by_key(spreadsheet_id) if spreadsheet_id else client.open(SPREADSHEET_NAME)
     try:
         return spreadsheet.worksheet(sheet_name)
     except gspread.WorksheetNotFound:
         return spreadsheet.add_worksheet(title=sheet_name, rows=500, cols=20)
 
 def is_logged_in():
-    return "credentials" in session
+    return session.get("authenticated") is True
 
 
 # ── AUTH ROUTES ────────────────────────────────────────────────────────────────
 
-@app.route("/login")
+@app.route("/login", methods=["GET", "POST"])
 def login():
-    code_verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
-    code_challenge = base64.urlsafe_b64encode(
-        hashlib.sha256(code_verifier.encode()).digest()
-    ).rstrip(b"=").decode()
-    session["code_verifier"] = code_verifier
+    if is_logged_in():
+        return redirect(url_for("index"))
 
-    flow = Flow.from_client_secrets_file(get_client_secrets_file(), scopes=SCOPES)
-    flow.redirect_uri = url_for("callback", _external=True)
-    authorization_url, state = flow.authorization_url(
-        access_type="offline",
-        include_granted_scopes="true",
-        prompt="consent",
-        code_challenge=code_challenge,
-        code_challenge_method="S256"
-    )
-    session["state"] = state
-    return redirect(authorization_url)
+    error = None
+    if request.method == "POST":
+        configured_code = os.environ.get("APP_ACCESS_CODE", "")
+        submitted_code = request.form.get("access_code", "")
+        if not configured_code:
+            error = "Falta configurar el código de acceso de la aplicación."
+        elif hmac.compare_digest(submitted_code, configured_code):
+            session.clear()
+            session.permanent = True
+            session["authenticated"] = True
+            return redirect(url_for("index"))
+        else:
+            error = "El código de acceso no es correcto."
 
-@app.route("/callback")
-def callback():
-    flow = Flow.from_client_secrets_file(
-        get_client_secrets_file(), scopes=SCOPES, state=session["state"]
-    )
-    flow.redirect_uri = url_for("callback", _external=True)
-    flow.fetch_token(
-        authorization_response=request.url,
-        code_verifier=session["code_verifier"]
-    )
-    creds = flow.credentials
-    session["credentials"] = {
-        "token": creds.token,
-        "refresh_token": creds.refresh_token,
-        "token_uri": creds.token_uri,
-        "client_id": creds.client_id,
-        "client_secret": creds.client_secret,
-        "scopes": creds.scopes
-    }
-    return redirect(url_for("index"))
+    return render_template("index.html", logged_in=False, login_error=error)
 
 @app.route("/logout")
 def logout():
