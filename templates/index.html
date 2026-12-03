@@ -220,6 +220,25 @@
     .prog-row.prog-head { font-size: 11px; color: var(--text-muted); font-weight: 600; padding-bottom: 6px; }
     .prog-row span:not(:first-child) { text-align: center; }
     .prog-note { color: #ff6b6b; font-style: italic; font-size: 11px; margin-top: -2px; }
+    .cycle-title { font-size: 18px; font-weight: 800; margin-bottom: 14px; }
+    .cycle-week { padding: 0; overflow: hidden; }
+    .cycle-week-head, .cycle-week-body {
+      display: grid; grid-template-columns: 1fr 44px 64px; gap: 6px; align-items: center;
+    }
+    .cycle-week-head { background: var(--surface2); padding: 11px 14px; font-weight: 700; }
+    .cycle-week-body { padding: 11px 14px; }
+    .cycle-week-head span:not(:first-child), .cycle-week-body span:not(:first-child) { text-align: center; }
+    .tm-form {
+      display: grid; grid-template-columns: 1.2fr 1.2fr 64px; gap: 6px;
+      align-items: center; padding: 6px 0;
+    }
+    .tm-form > * { min-width: 0; }
+    .tm-form select, .tm-form input { font-size: 13px; padding: 7px 5px; }
+    .tm-history-row {
+      display: grid; grid-template-columns: 1.2fr 1.2fr 64px; gap: 6px;
+      padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px;
+    }
+    .tm-history-row span:last-child { color: var(--accent); font-weight: 700; text-align: center; }
         .max-row {
       display: grid; grid-template-columns: 1.3fr 1.3fr 54px 54px; gap: 6px;
       align-items: center; padding: 6px 0; font-size: 13px; min-width: 0;
@@ -683,7 +702,8 @@ function progCard(titulo, filas, notaFinal) {
 }
 
 function renderProgresiones() {
-  let html = `<div class="card"><div class="card-title">Calcular Training Max (TM)</div>
+  let html = `<div class="cycle-title">Progresión de carga 3</div>
+    <div class="card"><div class="card-title">Calcular Training Max (TM)</div>
     <div class="prog-sub">Tu máximo x 0.9</div>
     <div class="max-row max-head"><span>Ejercicio</span><span>Fecha</span><span>Máx</span><span>TM</span></div>
     <div class="max-row max-form">
@@ -695,24 +715,41 @@ function renderProgresiones() {
     <button type="button" class="add-set-btn" id="max-save-btn" onclick="saveMaximo()">+ Guardar máximo</button>
     <div id="max-status" class="prog-note"></div>
     <div id="max-list">${maxRowsHtml()}</div></div>`;
-  html += progCard("Semana 1", [
-    ["65%", "", 1, 5], ["75%", "", 1, 5], ["85%", "A.M.R.A.P", 1, "5 o +"], ["65%", "", 2, 5]
-  ], "Lo más técnico y rápido posible");
-  html += progCard("Semana 2", [
-    ["70%", "", 1, 3], ["80%", "", 1, 3], ["90%", "A.M.R.A.P", 1, "3 o +"], ["70%", "", 2, 5]
-  ], "Lo más técnico y rápido posible");
-  html += progCard("Semana 3", [
-    ["75%", "", 1, 5], ["85%", "", 1, 3], ["95%", "A.M.R.A.P", 1, "1 o +"], ["75%", "", 2, 5]
-  ], "Lo más técnico y rápido posible");
-  html += progCard("Semana 4 Descarga", [
-    ["55/60%", "", 3, 5]
-  ], "Súper técnico y controlado");
+  html += `<div class="card"><div class="card-title">Guardar Training Max (TM)</div>
+    <div class="prog-sub">Ingresá el TM del nuevo ciclo directamente. No se calcula a partir del máximo.</div>
+    <div class="tm-form">
+      <select id="tm-ej">${MAX_EJERCICIOS.map(e => `<option>${e}</option>`).join("")}</select>
+      <input type="date" id="tm-fecha" value="${hoyISO()}" />
+      <input type="text" inputmode="decimal" id="tm-peso" placeholder="kg" />
+    </div>
+    <button type="button" class="add-set-btn" id="tm-save-btn" onclick="saveTrainingMax()">+ Guardar TM</button>
+    <div id="tm-status" class="prog-note"></div>
+    <div id="tm-list">${trainingMaxRowsHtml()}</div>
+  </div>`;
+  html += cycleWeek("Semana 1 (volumen y técnica)", "Controlar la bajada en 2 segundos", 4, "7 al 70%");
+  html += cycleWeek("Semana 2 (fuerza de base)", "Hacer 1 segundo de pausa", 5, "4 al 80%");
+  html += cycleWeek("Semana 3 (potencia y velocidad)", "Mover la barra lo más rápido posible", 6, "3 al 75%");
+  html += cycleWeek("Semana 4 (fuerza pesada)", "Carga sólida sin llegar al fallo", 4, "2 al 85%");
+  html += `<div class="card cycle-week">
+    <div class="cycle-week-head"><span>Repetir el ciclo</span><span>Sets</span><span>Reps</span></div>
+    <div class="cycle-week-body"><span>Sentadilla y despegue<br><span class="prog-note">Aumentar 2,5 o 5 kg al TM</span></span><span>—</span><span>—</span></div>
+    <div class="cycle-week-body" style="border-top:1px solid var(--border)"><span>Banco plano<br><span class="prog-note">Aumentar 1,25 o 2,5 kg al TM</span></span><span>—</span><span>—</span></div>
+  </div>`;
     document.getElementById("tpl-progresiones").innerHTML = html;
   loadMaximos();
+  loadTrainingMax();
+}
+
+function cycleWeek(title, instruction, sets, reps) {
+  return `<div class="card cycle-week">
+    <div class="cycle-week-head"><span>${title}</span><span>Sets</span><span>Reps</span></div>
+    <div class="cycle-week-body"><span>${instruction}</span><span>${sets}</span><span>${reps}</span></div>
+  </div>`;
 }
 
 const MAX_EJERCICIOS = ["Despegue", "Banco plano", "Sentadilla"];
 let maximos = [];
+let trainingMaxHistory = [];
 
 function calcTM(max) {
   const n = parseFloat(String(max).replace(",", "."));
@@ -787,6 +824,57 @@ async function saveMaximo() {
     }
   } catch (e) {
     status.textContent = "❌ Error: " + e;
+  }
+  btn.disabled = false;
+}
+
+function trainingMaxRowsHtml() {
+  if (!trainingMaxHistory.length) return `<div class="prog-sub" style="margin:8px 0 0">Todavía no cargaste ningún TM.</div>`;
+  return [...trainingMaxHistory].reverse().map(item =>
+    `<div class="tm-history-row"><span>${item.ejercicio}</span><span>${item.fecha}</span><span>${item.tm} kg</span></div>`
+  ).join("");
+}
+
+async function loadTrainingMax() {
+  try {
+    const res = await fetch("/api/training-max");
+    if (res.status === 401) { window.location = "/login"; return; }
+    const data = await res.json();
+    if (data.ok) {
+      trainingMaxHistory = data.training_max;
+      const list = document.getElementById("tm-list");
+      if (list) list.innerHTML = trainingMaxRowsHtml();
+    }
+  } catch (e) {}
+}
+
+async function saveTrainingMax() {
+  const ejercicio = document.getElementById("tm-ej").value;
+  const iso = document.getElementById("tm-fecha").value;
+  const tm = document.getElementById("tm-peso").value.trim().replace(",", ".");
+  const status = document.getElementById("tm-status");
+  if (!iso || !tm || isNaN(parseFloat(tm)) || parseFloat(tm) <= 0) {
+    status.textContent = "Completá la fecha y un TM válido.";
+    return;
+  }
+  const btn = document.getElementById("tm-save-btn");
+  btn.disabled = true;
+  status.textContent = "";
+  try {
+    const res = await fetch("/api/training-max", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ejercicio, fecha: isoToDmy(iso), tm })
+    });
+    if (res.status === 401) { window.location = "/login"; return; }
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error);
+    trainingMaxHistory.push(data.training_max);
+    document.getElementById("tm-peso").value = "";
+    document.getElementById("tm-list").innerHTML = trainingMaxRowsHtml();
+    status.textContent = "✅ TM guardado.";
+  } catch (e) {
+    status.textContent = "❌ Error: " + e.message;
   }
   btn.disabled = false;
 }

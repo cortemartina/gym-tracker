@@ -290,6 +290,7 @@ def get_all_last_logs():
 # ── MÁXIMOS ────────────────────────────────────────────────────────────────────
 
 MAXIMOS_HEADER = ["ejercicio", "fecha", "maximo"]
+TRAINING_MAX_HEADER = ["ejercicio", "fecha", "tm"]
 
 @app.route("/api/maximos", methods=["GET"])
 def get_maximos():
@@ -318,6 +319,50 @@ def save_maximo():
         return jsonify({"ok": True})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500    
+
+# ── TRAINING MAX ───────────────────────────────────────────────────────────────
+
+@app.route("/api/training-max", methods=["GET"])
+def get_training_max():
+    if not is_logged_in():
+        return jsonify({"ok": False, "error": "no_auth"}), 401
+    try:
+        sheet = get_sheet("Training Max")
+        records = sheet.get_all_records()
+        return jsonify({"ok": True, "training_max": records})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+@app.route("/api/training-max", methods=["POST"])
+def save_training_max():
+    if not is_logged_in():
+        return jsonify({"ok": False, "error": "no_auth"}), 401
+    try:
+        data = request.get_json(silent=True) or {}
+        ejercicio = str(data.get("ejercicio", "")).strip()
+        fecha = str(data.get("fecha", "")).strip()
+        tm_raw = str(data.get("tm", "")).strip().replace(",", ".")
+        if not ejercicio or not fecha:
+            return jsonify({"ok": False, "error": "Faltan el ejercicio o la fecha."}), 400
+        try:
+            tm = float(tm_raw)
+        except ValueError:
+            return jsonify({"ok": False, "error": "El TM debe ser un número."}), 400
+        if tm <= 0:
+            return jsonify({"ok": False, "error": "El TM debe ser mayor que cero."}), 400
+
+        sheet = get_sheet("Training Max")
+        all_values = sheet.get_all_values()
+        if not all_values:
+            sheet.append_row(TRAINING_MAX_HEADER)
+        elif all_values[0] != TRAINING_MAX_HEADER:
+            sheet.update(range_name="A1", values=[TRAINING_MAX_HEADER])
+        sheet.append_row([ejercicio, fecha, tm])
+        return jsonify({"ok": True, "training_max": {
+            "ejercicio": ejercicio, "fecha": fecha, "tm": tm
+        }})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 # ── MAIN ───────────────────────────────────────────────────────────────────────
 
